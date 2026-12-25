@@ -118,8 +118,12 @@ class UpdaterService {
     if (Platform.isAndroid) {
       await OpenFilex.open(filePath);
     } else if (Platform.isWindows) {
-      // Lance l'installeur téléchargé et ferme l'application actuelle
-      await Process.start(filePath, [], mode: ProcessStartMode.detached);
+      // Lance l'installeur en mode silencieux puis ferme l'app actuelle
+      await Process.start(
+        filePath,
+        ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART'],
+        mode: ProcessStartMode.detached,
+      );
       exit(0);
     }
   }

@@ -36,11 +36,17 @@ jobs:
           channel: 'stable'
       - run: flutter pub get
       - run: flutter build windows --release
-      - run: Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath app-windows.zip
+      - name: Installer Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Compiler l'installeur EXE
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$version" windows\installer.iss
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-app
-          path: app-windows.zip
+          name: windows-installer
+          path: build/installer/galerie-inventaire-setup.exe
 
   release:
     needs: [build-android, build-windows]
@@ -54,4 +60,4 @@ jobs:
         with:
           files: |
             artifacts/android-apk/app-release.apk
-            artifacts/windows-app/app-windows.zip
+            artifacts/windows-installer/galerie-inventaire-setup.exe
