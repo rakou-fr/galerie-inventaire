@@ -105,7 +105,7 @@ class GithubSyncService {
     return remotePath;
   }
 
-  /// Télécharge les octets d'une photo depuis GitHub (avec cache mémoire)
+  /// Télécharge les octets d'une photo depuis GitHub en RAW (gère les fichiers > 1 Mo)
   Future<Uint8List?> downloadPhotoBytes(String remotePath) async {
     if (_photoCache.containsKey(remotePath)) {
       return _photoCache[remotePath];
@@ -113,14 +113,17 @@ class GithubSyncService {
 
     final res = await http.get(
       Uri.parse(_fileUrl(remotePath)),
-      headers: _headers,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/vnd.github.raw',
+      },
     );
 
-    if (res.statusCode != 200) return null;
+    if (res.statusCode != 200 || res.bodyBytes.isEmpty) {
+      return null;
+    }
 
-    final body = jsonDecode(res.body);
-    final rawBase64 = (body['content'] as String).replaceAll('\n', '');
-    final bytes = base64Decode(rawBase64);
+    final bytes = res.bodyBytes;
     _photoCache[remotePath] = bytes;
     return bytes;
   }
