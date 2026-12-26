@@ -1,5 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'models/item_model.dart';
+import 'screens/compta_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/settings_screen.dart';
+import 'screens/stock_screen.dart';
+import 'services/github_sync_service.dart';
+import 'services/updater_service.dart';
 
 void main() {
   runApp(const GalerieApp());
@@ -18,7 +26,220 @@ class GalerieApp extends StatelessWidget {
         scaffoldBackgroundColor: const Color(0xFFF7F5F2),
         useMaterial3: true,
       ),
-      home: const HomeScreen(),
+      home: const MainShell(),
+    );
+  }
+}
+
+class MainShell extends StatefulWidget {
+  const MainShell({super.key});
+
+  @override
+  State<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends State<MainShell> {
+  int _index = 0;
+  String _version = '...';
+  bool _isSyncing = false;
+  List<ArtItem> _items = List<ArtItem>.from(initialMockInventory);
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVersion();
+    _pullFromGithub(silent: true);
+  }
+
+  Future<void> _loadVersion() async {
+    final info = await PackageInfo.fromPlatform();
+    if (mounted) setState(() => _version = info.version);
+  }
+
+  Future<GithubSyncService?> _getSyncService() async {
+    final prefs = await SharedPreferences.getInstance();
+    final owner = prefs.getString('gh_owner') ?? '';
+    final repo = prefs.getString('gh_repo') ?? '';
+    final token = prefs.getString('gh_token') ?? '';
+    if (owner.isEmpty || repo.isEmpty || token.isEmpty) return null;
+    return GithubSyncService(owner: owner, repo: repo, token: token);
+  }
+
+  void _showMessage(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _pullFromGithub({bool silent = false}) async {
+    final service = await _getSyncService();
+    if (service == null) {
+      if (!silent) _showMessage('Configure d\'abord ton token dans Réglages.');
+      return;
+    }
+    setState(() => _isSyncing = true);
+    try {
+      final remote = await service.pullInventory();
+      if (mounted) {
+        setState(() => _items = remote);
+        if (!silent) _showMessage('Stock récupéré (${remote.length} pièces).');
+      }
+    } catch (e) {
+      if (!silent) _showMessage('Erreur synchro : $e');
+    } finally {
+      if (mounted) setState(() => _isSyncing = false);
+    }
+  }
+
+  Future<void> _pushToGithub({bool silent = false}) async {
+    final service = await _getSyncService();
+    if (service == null) {
+      if (!silent) _showMessage('Configure d\'abord ton token dans Réglages.');
+      return;
+    }
+    setState(() => _isSyncing = true);
+    try {
+      await service.pushInventory(_items);
+      if (!silent) _showMessage('Stock envoyé sur GitHub.');
+    } catch (e) {
+      if (!silent) _showMessage('Erreur envoi : $e');
+    } finally {
+      if (mounted) setState(() => _isSyncing = false);
+    }
+  }
+
+  void _addItem(ArtItem item) {
+    setState(() => _items.insert(0, item));
+    _pushToGithub(silent: true);
+  }
+
+  void _updateItem(ArtItem updated) {
+    setState(() {
+      final i = _items.indexWhere((e) => e.id == updated.id);
+      if (i != -1) _items[i] = updated;
+    });
+    _pushToGithub(silent: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final titles = [
+      'Galerie Inventaire',
+      'Gestion du stock',
+      'Comptabilité',
+      'Réglages',
+    ];
+    final pages = [
+      HomeScreen(items: _items),
+      StockScreen(
+        items: _items,
+        onAdd: _addItem,
+        onUpdate: _updateItem,
+      ),
+      ComptaScreen(items: _items),
+      SettingsScreen(
+        onPull: () => _pullFromGithub(),
+        onPush: () => _pushToGithub(),
+        isSyncing: _isSyncing,
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop = constraints.maxWidth >= 800;
+
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(
+              titles[_index],
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            actions: [
+              if (_isSyncing)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12),
+                  child: Center(
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: TextButton.icon(
+                  onPressed: () => UpdaterService.checkForUpdate(context),
+                  icon: const Icon(Icons.system_update, size: 18),
+                  label: Text('v$_version'),
+                ),
+              ),
+            ],
+          ),
+          body: isDesktop
+              ? Row(
+                  children: [
+                    NavigationRail(
+                      selectedIndex: _index,
+                      onDestinationSelected: (i) => setState(() => _index = i),
+                      labelType: NavigationRailLabelType.all,
+                      destinations: const [
+                        NavigationRailDestination(
+                          icon: Icon(Icons.dashboard_outlined),
+                          selectedIcon: Icon(Icons.dashboard),
+                          label: Text('Accueil'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.inventory_2_outlined),
+                          selectedIcon: Icon(Icons.inventory_2),
+                          label: Text('Stock'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.account_balance_outlined),
+                          selectedIcon: Icon(Icons.account_balance),
+                          label: Text('Compta'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.settings_outlined),
+                          selectedIcon: Icon(Icons.settings),
+                          label: Text('Réglages'),
+                        ),
+                      ],
+                    ),
+                    const VerticalDivider(width: 1),
+                    Expanded(child: pages[_index]),
+                  ],
+                )
+              : pages[_index],
+          bottomNavigationBar: isDesktop
+              ? null
+              : NavigationBar(
+                  selectedIndex: _index,
+                  onDestinationSelected: (i) => setState(() => _index = i),
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(Icons.dashboard_outlined),
+                      selectedIcon: Icon(Icons.dashboard),
+                      label: 'Accueil',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.inventory_2_outlined),
+                      selectedIcon: Icon(Icons.inventory_2),
+                      label: 'Stock',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.account_balance_outlined),
+                      selectedIcon: Icon(Icons.account_balance),
+                      label: 'Compta',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.settings_outlined),
+                      selectedIcon: Icon(Icons.settings),
+                      label: 'Réglages',
+                    ),
+                  ],
+                ),
+        );
+      },
     );
   }
 }
