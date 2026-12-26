@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import '../models/item_model.dart';
+import 'package:flutter/foundation.dart';
 
 class GithubSyncService {
   final String owner;
@@ -105,26 +106,51 @@ class GithubSyncService {
     return remotePath;
   }
 
-  /// Télécharge les octets d'une photo depuis GitHub en RAW (gère les fichiers > 1 Mo)
+/// Télécharge les octets d'une photo depuis GitHub en RAW (gère les fichiers > 1 Mo)
   Future<Uint8List?> downloadPhotoBytes(String remotePath) async {
     if (_photoCache.containsKey(remotePath)) {
       return _photoCache[remotePath];
     }
 
-    final res = await http.get(
-      Uri.parse(_fileUrl(remotePath)),
-      headers: {
-        'Authorization': 'Bearer $token',
-        'Accept': 'application/vnd.github.raw',
-      },
-    );
+    try {
+      final url = _fileUrl(remotePath);
+      final res = await http.get(
+        Uri.parse(url),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Accept': 'application/vnd.github.raw+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+      );
 
-    if (res.statusCode != 200 || res.bodyBytes.isEmpty) {
+      if (res.statusCode != 200 || res.bodyBytes.isEmpty) {
+        debugPrint(
+          '[PHOTO] Erreur ${res.statusCode} pour $remotePath (bytes: ${res.bodyBytes.length})',
+        );
+        return null;
+      }
+
+      // Sécurité : si GitHub a quand même renvoyé du JSON au lieu des octets bruts
+      final contentType = res.headers['content-type'] ?? '';
+      if (contentType.contains('application/json')) {
+        final body = jsonDecode(utf8.decode(res.bodyBytes));
+        final rawBase64 =
+            ((body['content'] as String?) ?? '').replaceAll('\n', '');
+        if (rawBase64.isEmpty) {
+          debugPrint('[PHOTO] JSON reçu mais content vide pour $remotePath');
+          return null;
+        }
+        final bytes = base64Decode(rawBase64);
+        _photoCache[remotePath] = bytes;
+        return bytes;
+      }
+
+      final bytes = res.bodyBytes;
+      _photoCache[remotePath] = bytes;
+      return bytes;
+    } catch (e) {
+      debugPrint('[PHOTO] Exception pour $remotePath : $e');
       return null;
     }
-
-    final bytes = res.bodyBytes;
-    _photoCache[remotePath] = bytes;
-    return bytes;
   }
-}
+} 

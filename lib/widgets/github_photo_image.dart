@@ -40,6 +40,7 @@ class _GithubPhotoImageState extends State<GithubPhotoImage> {
   }
 
   void _initIfRemote() {
+    debugPrint('[PHOTO WIDGET] path reçue = "${widget.path}"');
     if (widget.path.startsWith('photos/')) {
       _bytesFuture = _loadRemoteBytes(widget.path);
     } else {
@@ -52,7 +53,10 @@ class _GithubPhotoImageState extends State<GithubPhotoImage> {
     final owner = prefs.getString('gh_owner') ?? '';
     final repo = prefs.getString('gh_repo') ?? '';
     final token = prefs.getString('gh_token') ?? '';
-    if (owner.isEmpty || repo.isEmpty || token.isEmpty) return null;
+    if (owner.isEmpty || repo.isEmpty || token.isEmpty) {
+      debugPrint('[PHOTO WIDGET] Config GitHub manquante !');
+      return null;
+    }
 
     final service = GithubSyncService(owner: owner, repo: repo, token: token);
     return service.downloadPhotoBytes(remotePath);

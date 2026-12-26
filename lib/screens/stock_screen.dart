@@ -1,6 +1,6 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import '../models/item_model.dart';
+import '../widgets/github_photo_image.dart';
 import 'item_form_screen.dart';
 
 class StockScreen extends StatefulWidget {
@@ -251,19 +251,12 @@ class _StockScreenState extends State<StockScreen> {
 
   Widget _buildThumbnail(ArtItem item) {
     if (item.photoPaths.isNotEmpty) {
-      final file = File(item.photoPaths.first);
-      if (file.existsSync()) {
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Image.file(
-            file,
-            width: 56,
-            height: 56,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => _placeholderIcon(),
-          ),
-        );
-      }
+      return GithubPhotoImage(
+        path: item.photoPaths.first,
+        width: 56,
+        height: 56,
+        borderRadius: BorderRadius.circular(8),
+      );
     }
     return _placeholderIcon();
   }
