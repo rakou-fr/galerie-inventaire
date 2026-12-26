@@ -5,8 +5,13 @@ import '../models/item_model.dart';
 
 class ItemFormScreen extends StatefulWidget {
   final ArtItem? existingItem;
+  final VoidCallback? onDelete;
 
-  const ItemFormScreen({super.key, this.existingItem});
+  const ItemFormScreen({
+    super.key,
+    this.existingItem,
+    this.onDelete,
+  });
 
   @override
   State<ItemFormScreen> createState() => _ItemFormScreenState();
@@ -85,6 +90,34 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
     }
   }
 
+  Future<void> _confirmDelete() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Supprimer cette pièce ?'),
+        content: Text(
+          '« ${widget.existingItem?.title ?? ''} » sera retiré du stock et de GitHub.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true && mounted) {
+      widget.onDelete?.call();
+      Navigator.pop(context);
+    }
+  }
+
   void _save() {
     if (!_formKey.currentState!.validate()) return;
 
@@ -129,6 +162,12 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
       appBar: AppBar(
         title: Text(isEdit ? 'Modifier la pièce' : 'Ajouter au stock'),
         actions: [
+          if (isEdit && widget.onDelete != null)
+            IconButton(
+              onPressed: _confirmDelete,
+              icon: const Icon(Icons.delete_outline, color: Colors.red),
+              tooltip: 'Supprimer',
+            ),
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: FilledButton.icon(
@@ -147,7 +186,6 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                // --- SECTION PHOTOS ---
                 Text(
                   'Photos',
                   style: Theme.of(context)
@@ -163,16 +201,21 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                     ..._photoPaths.asMap().entries.map((entry) {
                       final idx = entry.key;
                       final path = entry.value;
+                      final file = File(path);
                       return Stack(
                         children: [
                           ClipRRect(
                             borderRadius: BorderRadius.circular(10),
-                            child: Image.file(
-                              File(path),
-                              width: 96,
-                              height: 96,
-                              fit: BoxFit.cover,
-                            ),
+                            child: file.existsSync()
+                                ? Image.file(
+                                    file,
+                                    width: 96,
+                                    height: 96,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) =>
+                                        _brokenPhotoPlaceholder(),
+                                  )
+                                : _brokenPhotoPlaceholder(),
                           ),
                           Positioned(
                             top: 2,
@@ -208,8 +251,6 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                   ],
                 ),
                 const SizedBox(height: 20),
-
-                // --- INFOS PRINCIPALES ---
                 TextFormField(
                   controller: _titleCtrl,
                   decoration: const InputDecoration(
@@ -223,7 +264,6 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                       : null,
                 ),
                 const SizedBox(height: 12),
-
                 Row(
                   children: [
                     Expanded(
@@ -271,8 +311,6 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                   ],
                 ),
                 const SizedBox(height: 16),
-
-                // --- PRIX ---
                 Row(
                   children: [
                     Expanded(
@@ -320,8 +358,6 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                   ),
                 ],
                 const SizedBox(height: 16),
-
-                // --- CARACTÉRISTIQUES PHYSIQUES ---
                 Row(
                   children: [
                     Expanded(
@@ -369,8 +405,6 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                   ],
                 ),
                 const SizedBox(height: 16),
-
-                // --- COMMENTAIRE ---
                 TextFormField(
                   controller: _commentCtrl,
                   maxLines: 4,
@@ -388,6 +422,18 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _brokenPhotoPlaceholder() {
+    return Container(
+      width: 96,
+      height: 96,
+      color: const Color(0xFFF0EBE5),
+      child: const Icon(
+        Icons.broken_image_outlined,
+        color: Color(0xFF8D6E63),
       ),
     );
   }

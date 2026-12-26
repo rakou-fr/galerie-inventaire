@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -42,6 +43,7 @@ class _MainShellState extends State<MainShell> {
   int _index = 0;
   String _version = '...';
   bool _isSyncing = false;
+  Timer? _syncTimer;
   List<ArtItem> _items = List<ArtItem>.from(initialMockInventory);
 
   @override
@@ -49,6 +51,18 @@ class _MainShellState extends State<MainShell> {
     super.initState();
     _loadVersion();
     _pullFromGithub(silent: true);
+    _syncTimer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) {
+        if (!_isSyncing) _pullFromGithub(silent: true);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadVersion() async {
@@ -98,8 +112,28 @@ class _MainShellState extends State<MainShell> {
     }
     setState(() => _isSyncing = true);
     try {
-      await service.pushInventory(_items);
-      if (!silent) _showMessage('Stock envoyé sur GitHub.');
+      // 1. Upload des nouvelles photos locales avant d'envoyer le JSON
+      final syncedItems = <ArtItem>[];
+      for (final item in _items) {
+        final newPhotoPaths = <String>[];
+        for (final path in item.photoPaths) {
+          if (path.startsWith('photos/')) {
+            newPhotoPaths.add(path);
+          } else {
+            final uploadedPath = await service.uploadPhoto(path, item.id);
+            newPhotoPaths.add(uploadedPath);
+          }
+        }
+        syncedItems.add(item.copyWith(photoPaths: newPhotoPaths));
+      }
+
+      if (mounted) {
+        setState(() => _items = syncedItems);
+      }
+
+      // 2. Envoi de inventory.json avec les chemins GitHub à jour
+      await service.pushInventory(syncedItems);
+      if (!silent) _showMessage('Stock et photos envoyés sur GitHub.');
     } catch (e) {
       if (!silent) _showMessage('Erreur envoi : $e');
     } finally {
@@ -120,6 +154,13 @@ class _MainShellState extends State<MainShell> {
     _pushToGithub(silent: true);
   }
 
+  void _deleteItem(String id) {
+    setState(() {
+      _items.removeWhere((e) => e.id == id);
+    });
+    _pushToGithub(silent: true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final titles = [
@@ -134,6 +175,7 @@ class _MainShellState extends State<MainShell> {
         items: _items,
         onAdd: _addItem,
         onUpdate: _updateItem,
+        onDelete: _deleteItem,
       ),
       ComptaScreen(items: _items),
       SettingsScreen(

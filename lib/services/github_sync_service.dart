@@ -1,12 +1,16 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import '../models/item_model.dart';
 
 class GithubSyncService {
-  // À remplacer par tes infos (ou à stocker dans les Réglages de l'app)
-  final String owner; // ex: 'rakou-fr'
-  final String repo;  // ex: 'galerie-data'
-  final String token; // ex: 'github_pat_...'
+  final String owner;
+  final String repo;
+  final String token;
+
+  // Cache mémoire pour éviter de re-télécharger les mêmes photos en boucle
+  static final Map<String, Uint8List> _photoCache = {};
 
   GithubSyncService({
     required this.owner,
@@ -47,18 +51,15 @@ class GithubSyncService {
   Future<void> pushInventory(List<ArtItem> items) async {
     final url = Uri.parse(_fileUrl('inventory.json'));
 
-    // 1. Récupérer le SHA actuel du fichier s'il existe déjà
     String? sha;
     final existing = await http.get(url, headers: _headers);
     if (existing.statusCode == 200) {
       sha = jsonDecode(existing.body)['sha'] as String;
     }
 
-    // 2. Encoder la liste en JSON puis en Base64
     final jsonString = jsonEncode(items.map((e) => e.toJson()).toList());
     final encoded = base64Encode(utf8.encode(jsonString));
 
-    // 3. Envoyer (commit automatique sur GitHub)
     final payload = {
       'message': 'sync: mise à jour inventaire (${items.length} pièces)',
       'content': encoded,
@@ -74,5 +75,53 @@ class GithubSyncService {
     if (res.statusCode != 200 && res.statusCode != 201) {
       throw Exception('Erreur écriture GitHub (${res.statusCode}): ${res.body}');
     }
+  }
+
+  /// Upload une photo locale vers photos/<nom>.jpg et retourne son chemin GitHub
+  Future<String> uploadPhoto(String localPath, String itemId) async {
+    final file = File(localPath);
+    if (!file.existsSync()) return localPath;
+
+    final bytes = await file.readAsBytes();
+    final ext = localPath.split('.').last.toLowerCase();
+    final safeExt = (ext == 'png' || ext == 'webp') ? ext : 'jpg';
+    final remotePath =
+        'photos/${itemId}_${DateTime.now().millisecondsSinceEpoch}.$safeExt';
+
+    final res = await http.put(
+      Uri.parse(_fileUrl(remotePath)),
+      headers: _headers,
+      body: jsonEncode({
+        'message': 'photo: ajout pour $itemId',
+        'content': base64Encode(bytes),
+      }),
+    );
+
+    if (res.statusCode != 200 && res.statusCode != 201) {
+      throw Exception('Erreur upload photo (${res.statusCode}): ${res.body}');
+    }
+
+    _photoCache[remotePath] = bytes;
+    return remotePath;
+  }
+
+  /// Télécharge les octets d'une photo depuis GitHub (avec cache mémoire)
+  Future<Uint8List?> downloadPhotoBytes(String remotePath) async {
+    if (_photoCache.containsKey(remotePath)) {
+      return _photoCache[remotePath];
+    }
+
+    final res = await http.get(
+      Uri.parse(_fileUrl(remotePath)),
+      headers: _headers,
+    );
+
+    if (res.statusCode != 200) return null;
+
+    final body = jsonDecode(res.body);
+    final rawBase64 = (body['content'] as String).replaceAll('\n', '');
+    final bytes = base64Decode(rawBase64);
+    _photoCache[remotePath] = bytes;
+    return bytes;
   }
 }

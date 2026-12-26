@@ -7,12 +7,14 @@ class StockScreen extends StatefulWidget {
   final List<ArtItem> items;
   final ValueChanged<ArtItem> onAdd;
   final ValueChanged<ArtItem> onUpdate;
+  final ValueChanged<String> onDelete;
 
   const StockScreen({
     super.key,
     required this.items,
     required this.onAdd,
     required this.onUpdate,
+    required this.onDelete,
   });
 
   @override
@@ -22,7 +24,7 @@ class StockScreen extends StatefulWidget {
 class _StockScreenState extends State<StockScreen> {
   String _search = '';
   String _selectedCategory = 'Toutes';
-  String _selectedStatus = 'Tous'; // Tous, En stock, Vendu
+  String _selectedStatus = 'Tous';
   int? _selectedYear;
 
   List<ArtItem> get _filteredItems {
@@ -52,7 +54,11 @@ class _StockScreenState extends State<StockScreen> {
     final result = await Navigator.push<ArtItem>(
       context,
       MaterialPageRoute(
-        builder: (_) => ItemFormScreen(existingItem: existing),
+        builder: (_) => ItemFormScreen(
+          existingItem: existing,
+          onDelete:
+              existing != null ? () => widget.onDelete(existing.id) : null,
+        ),
       ),
     );
     if (result != null) {
@@ -77,7 +83,6 @@ class _StockScreenState extends State<StockScreen> {
     return Scaffold(
       body: Column(
         children: [
-          // Barre de recherche & Filtres
           Container(
             color: Colors.white,
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -101,7 +106,6 @@ class _StockScreenState extends State<StockScreen> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      // Filtre statut
                       ChoiceChip(
                         label: const Text('Tous'),
                         selected: _selectedStatus == 'Tous',
@@ -123,7 +127,6 @@ class _StockScreenState extends State<StockScreen> {
                             setState(() => _selectedStatus = 'Vendu'),
                       ),
                       const SizedBox(width: 12),
-                      // Filtre catégorie
                       DropdownButton<String>(
                         value: _selectedCategory,
                         underline: const SizedBox(),
@@ -140,7 +143,6 @@ class _StockScreenState extends State<StockScreen> {
                         },
                       ),
                       const SizedBox(width: 12),
-                      // Filtre année
                       DropdownButton<int?>(
                         value: _selectedYear,
                         underline: const SizedBox(),
@@ -166,8 +168,6 @@ class _StockScreenState extends State<StockScreen> {
             ),
           ),
           const Divider(height: 1),
-
-          // Liste des résultats
           Expanded(
             child: filtered.isEmpty
                 ? const Center(
@@ -251,16 +251,24 @@ class _StockScreenState extends State<StockScreen> {
 
   Widget _buildThumbnail(ArtItem item) {
     if (item.photoPaths.isNotEmpty) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: Image.file(
-          File(item.photoPaths.first),
-          width: 56,
-          height: 56,
-          fit: BoxFit.cover,
-        ),
-      );
+      final file = File(item.photoPaths.first);
+      if (file.existsSync()) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.file(
+            file,
+            width: 56,
+            height: 56,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => _placeholderIcon(),
+          ),
+        );
+      }
     }
+    return _placeholderIcon();
+  }
+
+  Widget _placeholderIcon() {
     return Container(
       width: 56,
       height: 56,
